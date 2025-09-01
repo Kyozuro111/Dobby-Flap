@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"/>
+<title>Dobby Flap</title>
+<style>
+:root{--w:360px;--h:640px}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:#0b1118;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+.frame{width:var(--w);height:var(--h);position:relative;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 20px 60px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.06);touch-action:none;user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+/* INTRO */
+#intro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;pointer-events:auto;z-index:3}
+#title{width:86%;max-width:310px;margin-top:22px;filter:drop-shadow(0 4px 12px rgba(0,255,255,.25))}
+#dog{width:92px;margin:10px 0 4px;animation:float 2.1s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+#label{width:230px;margin-top:6px;opacity:.95}
+.input{width:78%;max-width:300px;height:40px;margin-top:8px;background:url(assets/input_bg.png) center/100% 100% no-repeat;display:flex;align-items:center;justify-content:center}
+#name{width:78%;height:24px;border:0;background:transparent;outline:0;color:#053d46;text-align:center;font-weight:800;letter-spacing:.5px;font-size:15px}
+#start{width:70%;max-width:250px;margin-top:14px;cursor:pointer;transition:transform .08s}
+#start:active{transform:translateY(1px) scale(.98)}
+#hint{width:72px;margin-top:10px;animation:pulse 1.6s ease-in-out infinite;opacity:.9}
+@keyframes pulse{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(2px) scale(1.03)}}
+.hide{display:none !important}
+
+/* OVER */
+#over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;pointer-events:none;z-index:4}
+#overWrap{margin-top:84px;display:flex;flex-direction:column;align-items:center;gap:12px;opacity:0;transform:translateY(-8px);transition:.3s ease}
+#over.show #overWrap{opacity:1;transform:none}
+#overTitle{width:74%;max-width:270px;filter:drop-shadow(0 6px 22px rgba(0,255,255,.18))}
+#scoreBox{position:relative;width:66%;max-width:238px}
+#scoreBox img{width:100%;display:block}
+#digits{
+  position:absolute; inset:0;
+  display:flex; align-items:center; justify-content:center;
+  gap:3px;
+  transform: translateY(14px) scale(.78);  /* ↓ hạ xuống 14px, phóng to 78% */
+  transform-origin:center;
+  z-index:3;
+}
+#digits img{ height:30px; width:auto; image-rendering:pixelated; }
+#endBanner{width:82%;max-width:300px;margin-top:6px;filter:drop-shadow(0 6px 18px rgba(0,255,255,.15))}
+.btnRow{margin-top:10px;display:flex;gap:18px;pointer-events:auto}
+.btn{width:78px;height:78px;object-fit:contain;cursor:pointer;transition:transform .08s}
+.btn:active{transform:translateY(1px) scale(.98)}
+</style>
+</head>
+<body>
+<div class="frame" id="frame">
+  <canvas id="cv"></canvas>
+
+  <!-- INTRO -->
+  <div id="intro">
+    <img id="title" src="assets/title_dobbyflap.png" alt="">
+    <img id="dog"   src="assets/dobby_flap@2x.png" alt="">
+    <img id="label" src="assets/label_username.png" alt="">
+    <div class="input"><input id="name" maxlength="16" placeholder="Your name" autocomplete="nickname"/></div>
+    <img id="start" src="assets/get_ready.png" alt="">
+    <img id="hint"  src="assets/tap_hint.png" alt="">
+  </div>
+
+  <!-- OVER -->
+  <div id="over" class="hide">
+    <div id="overWrap">
+      <img id="overTitle" src="assets/game_over.png" alt="">
+      <div id="scoreBox">
+        <img src="assets/score_panel.png" alt="">
+        <div id="digits"></div>
+      </div>
+      <img id="endBanner" class="hide" alt="result banner">
+      <div class="btnRow">
+        <img class="btn" id="home"  src="assets/btn_home.png"  alt="">
+        <img class="btn" id="retry" src="assets/btn_retry.png" alt="">
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(()=>{
+const cv=document.getElementById('cv'), ct=cv.getContext('2d');
+const DPR=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+const W=360,H=640; cv.width=W*DPR; cv.height=H*DPR; cv.style.width=W+'px'; cv.style.height=H+'px'; ct.scale(DPR,DPR);
+
+const intro=document.getElementById('intro');
+const startBtn=document.getElementById('start');
+const nameInp=document.getElementById('name');
+const over=document.getElementById('over');
+const overWrap=document.getElementById('overWrap');
+const digitsEl=document.getElementById('digits');
+const endBanner=document.getElementById('endBanner');
+document.getElementById('home').onclick=()=>goHome();
+document.getElementById('retry').onclick=()=>restart();
+
+const I=src=>{const i=new Image(); i.src=src; return i;}
+
+const bgNight=I('assets/bg_night_1080x1920.png');
+const gNight=I('assets/ground_night_1024x256.png');
+const pipe=I('assets/pipe_full.png');
+const dobFlap=I('assets/dobby_flap@2x.png');
+const dobHit =I('assets/dobby_hit@2x.png');
+const D=[...Array(10)].map((_,i)=>I('assets/digit_'+i+'.png'));
+
+const BANNERS={
+  dgu:'assets/dgu_banner820x220.png',
+  purple:'assets/purple_banner820x220.png',
+  green:'assets/green_banner820x220.png',
+  gold:'assets/gold_banner820x220.png'
+};
+
+const FLOOR_Y=H-84;
+const GRAV=0.45, JUMP=-7.5;
+const SPEED=1.8, GAP=130, SPACING=210, PW=68;
+
+let state='INTRO', groundX=0, pipes=[], score=0, pass=0, overT=0, tHover=0;
+let dog={x:W*0.28,y:H*0.38,vy:0,r:16,rot:0};
+
+const rnd=(a,b)=>Math.random()*(b-a)+a;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const circleRect=(cx,cy,cr,rx,ry,rw,rh)=>{const tx=Math.max(rx,Math.min(cx,rx+rw)),ty=Math.max(ry,Math.min(cy,ry+rh));const dx=cx-tx,dy=cy-ty;return dx*dx+dy*dy<=cr*cr;};
+
+function reset(){
+  groundX=0;pipes=[];score=0;pass=0;overT=0;tHover=0;
+  dog={x:W*0.28,y:H*0.38,vy:0,r:16,rot:0};
+  let x=W+140; for(let i=0;i<4;i++){ addPipe(x); x+=SPACING; }
+}
+function addPipe(x){
+  const min=60,max=FLOOR_Y-(GAP+100);
+  pipes.push({x,top:Math.floor(rnd(min,max))});
+}
+
+function drawBG(){ const b=bgNight; const s=Math.max(W/b.width,H/b.height); const dw=b.width*s, dh=b.height*s; const dx=(W-dw)/2, dy=(H-dh)/2; ct.drawImage(b,dx,dy,dw,dh); }
+function drawGround(){ const g=gNight; const h=118, w=g.width*(h/g.height), y=FLOOR_Y-34; groundX=(groundX-((state==='PLAY')?SPEED:0))%w; for(let x=groundX;x<W+w;x+=w) ct.drawImage(g,Math.round(x),y,w,h); }
+function drawPipes(){ for(const p of pipes){ const bh=FLOOR_Y-(p.top+GAP); ct.drawImage(pipe,Math.round(p.x),0,PW,p.top); ct.drawImage(pipe,Math.round(p.x),FLOOR_Y-bh,PW,bh);} }
+function drawDog(){ const im=(state==='DYING')?dobHit:dobFlap; ct.save(); ct.translate(dog.x,dog.y); ct.rotate(dog.rot); ct.drawImage(im,-22,-22,44,44); ct.restore();}
+function drawScore(){ const s=String(score), w=20; let x=(W-(s.length*(w+2)))/2; for(const c of s){ const d=D[+c]; const sc=w/d.width, h=d.height*sc; ct.drawImage(d,Math.round(x),10,w,h); x+=w+2; }}
+
+function update(){
+  if(state==='INTRO') return;
+  if(state==='READY'){ tHover+=0.04; dog.y=H*0.38+Math.sin(tHover)*6; dog.rot=Math.sin(tHover)*0.1; return; }
+
+  dog.vy+=GRAV; dog.y+=dog.vy; dog.rot=clamp(dog.vy*0.06,-0.5,1.0);
+
+  if(dog.y+dog.r>=FLOOR_Y){ dog.y=FLOOR_Y-dog.r; if(state==='PLAY') die(); }
+
+  const sp=(state==='PLAY')?SPEED:SPEED*0.5;
+  for(const p of pipes) p.x-=sp;
+  if(pipes.length && pipes[0].x<-PW-4){ pipes.shift(); addPipe(pipes[pipes.length-1].x+SPACING); pass=Math.max(0,pass-1); }
+
+  if(state==='PLAY'){
+    if(pass<pipes.length){ const p=pipes[pass]; if(dog.x>p.x+PW/2){ score++; pass++; } }
+    for(const p of pipes){
+      const bh=FLOOR_Y-(p.top+GAP);
+      if(circleRect(dog.x,dog.y,dog.r,p.x,0,PW,p.top)) {die();break;}
+      if(circleRect(dog.x,dog.y,dog.r,p.x,FLOOR_Y-bh,PW,bh)) {die();break;}
+    }
+  }
+}
+function die(){ state='DYING'; overT=60; }
+
+function render(){
+  ct.clearRect(0,0,W,H);
+  drawBG();
+  if(state!=='INTRO'){ drawPipes(); drawGround(); if(state==='PLAY'||state==='DYING') drawScore(); drawDog(); }
+  else { drawGround(); } /* intro chỉ vẽ ground ở canvas, không dùng ảnh phụ */
+}
+
+function tick(){
+  render(); update();
+  if(state==='DYING'){ if(--overT<=0) showOver(); }
+  requestAnimationFrame(tick);
+}
+
+function flap(){
+  if(state==='READY'){ dog.vy=JUMP; state='PLAY'; return; }
+  if(state==='PLAY'){ dog.vy=JUMP; }
+}
+
+/* BẮT CLICK CHỈ TRÊN CANVAS — để không chặn focus của ô input */
+cv.addEventListener('pointerdown', e=>{
+  if(state==='INTRO' || state==='OVER') return;
+  e.preventDefault();
+  flap();
+},{passive:false});
+
+window.addEventListener('keydown', e=>{
+  if(e.code==='Space'||e.code==='ArrowUp') flap();
+});
+
+startBtn.addEventListener('click', ()=>{
+  /* không bắt buộc nhập tên */
+  intro.classList.add('hide');
+  over.classList.add('hide');
+  over.classList.remove('show');
+  endBanner.classList.add('hide');
+  reset(); state='READY';
+});
+
+function showOver(){
+  state='OVER';
+  digitsEl.innerHTML='';
+  String(score).split('').forEach(ch=>{
+    const im=D[+ch].cloneNode();
+    im.className='digit';
+    digitsEl.appendChild(im);
+  });
+
+  /* chọn banner theo mốc điểm */
+  let src=BANNERS.dgu;
+  if(score>=100) src=BANNERS.gold;
+  else if(score>=50) src=BANNERS.green;
+  else if(score>=20) src=BANNERS.purple;
+
+  endBanner.src=src;
+  endBanner.classList.remove('hide');
+
+  over.classList.remove('hide');
+  requestAnimationFrame(()=>over.classList.add('show'));
+}
+function restart(){
+  endBanner.classList.add('hide');
+  over.classList.add('hide'); over.classList.remove('show');
+  reset(); state='READY';
+}
+function goHome(){
+  endBanner.classList.add('hide');
+  state='INTRO';
+  intro.classList.remove('hide');
+  over.classList.add('hide'); over.classList.remove('show');
+}
+
+reset(); tick();
+})();
+</script>
+</body>
+</html>
